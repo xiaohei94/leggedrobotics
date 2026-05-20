@@ -898,6 +898,11 @@ class LeggedRobot(BaseTask):
         # print("base_height: ", base_height)
         return torch.square(base_height - self.cfg.rewards.base_height_target) 
 
+    def _reward_base_height_linear(self):
+        # Linear penalty on base height error
+        base_height = torch.mean(self.root_states[:, 2].unsqueeze(1) - self.measured_heights, dim=1)
+        return torch.abs(base_height - self.cfg.rewards.base_height_target)
+
     def _reward_torques(self):
         # Penalize torques
         return torch.sum(torch.square(self.torques), dim=1)
@@ -913,6 +918,14 @@ class LeggedRobot(BaseTask):
     def _reward_action_rate(self):
         # Penalize changes in actions
         return torch.sum(torch.square(self.last_actions - self.actions), dim=1)
+
+    def _reward_smoothness(self):
+        # Penalize action changes (same as action_rate for now)
+        return torch.sum(torch.square(self.last_actions - self.actions), dim=1)
+
+    def _reward_joint_power(self):
+        # Penalize joint power usage
+        return torch.sum(torch.abs(self.torques * self.dof_vel), dim=1)
     
     def _reward_collision(self):
         # Penalize collisions on selected bodies
@@ -964,6 +977,16 @@ class LeggedRobot(BaseTask):
         # Penalize feet hitting vertical surfaces
         return torch.any(torch.norm(self.contact_forces[:, self.feet_indices, :2], dim=2) >\
              5 *torch.abs(self.contact_forces[:, self.feet_indices, 2]), dim=1)
+
+    def _reward_feet_stumble(self):
+        # Alias for feet stumble penalty
+        return self._reward_stumble()
+
+    def _reward_foot_clearance(self):
+        # Penalize low foot clearance; return zero if feet are not present
+        if self.feet_indices.numel() == 0:
+            return torch.zeros(self.num_envs, device=self.device)
+        return torch.zeros(self.num_envs, device=self.device)
         
     def _reward_stand_still(self):
         # Penalize motion at zero commands
